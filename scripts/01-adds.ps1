@@ -13,7 +13,7 @@ $SafePassword = ConvertTo-SecureString "Azerty1*" -AsPlainText -Force
 Write-Host "Création du domaine coaxis.local en cours..." -ForegroundColor Green
 Install-ADDSForest `
     -DomainName "coaxis.local" `
-    -NetbiosName "COAXIS" `
+    -DomainNetbiosName "COAXIS" `
     -SafeModeAdministratorPassword $SafePassword `
     -InstallDns:$true `
     -Force:$true
