@@ -1,0 +1,3 @@
+powershell -ExecutionPolicy Bypass -File "C:\scripts\mon_script.ps1"
+
+netsh advfirewall set allprofiles state off
