@@ -1,6 +1,6 @@
-# Documentation Lab Active Directory - Domain `coaxis.local`
+# Documentation Lab Active Directory - Domaine `coaxis.local`
 
-Ce document récapitule la configuration complète du lab Active Directory mis en place sur VMware. Il sert de guide pour reconstruire le lab à zéro ou pour le faire évoluer.
+Ce document récapitule la configuration complète du lab Active Directory mis en place sur VMware. Il sert de guide pour reconstruire le lab à zéro, le maintenir ou le faire évoluer.
 
 ---
 
@@ -10,11 +10,14 @@ Ce document récapitule la configuration complète du lab Active Directory mis e
 * **Nom de Domaine Active Directory** : `coaxis.local`
 * **NetBIOS Name** : `COAXIS`
 * **Mot de passe par défaut (Lab)** : `Azerty1*`
-* **Serveur Contrôleur de Domaine (DC)** :
-  * **Nom de la VM** : `SRV-AD01`
-  * **OS** : Windows Server 2022 Datacenter / Standard
-  * **Adresse IP** : Statique (ex. `192.168.1.10/24`)
-  * **DNS Principal** : `127.0.0.1` (ou IP locale du serveur)
+* **Sous-réseau du Lab** : `192.168.30.0/24`
+
+### Inventaire des Équipements
+
+| Nom de la VM | Rôle / Usage | OS | Adresse IP | Masque / Passerelle | DNS Principal |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`SRV-AD01`** | Contrôleur de Domaine (DC) | Windows Server 2022 | `192.168.30.10` | `/24` | `127.0.0.1` |
+| **`PC-ADMIN01`** | Poste d'administration distante | Windows 11 Pro | `192.168.30.20` | `/24` | `192.168.30.10` |
 
 ---
 
@@ -27,7 +30,7 @@ DC=coaxis,DC=local
 └── OU=coaxis
     ├── OU=DIRECTION     (Contient les 2 utilisateurs de la direction)
     ├── OU=UTILISATEURS  (Contient les 18 utilisateurs standards)
-    └── OU=ORDINATEURS   (Destinée aux postes de travail Windows 10/11)
+    └── OU=ORDINATEURS   (Destinée aux postes de travail et au PC admin)
 ```
 
 ---
@@ -50,13 +53,13 @@ Les 20 comptes utilisateurs ont été créés avec les propriétés suivantes :
 
 ## 4. Procédure de Déploiement (Rejouer le Lab)
 
-### Étape 1 : Préparation du Serveur
+### Étape 1 : Préparation du Serveur AD (`SRV-AD01`)
 1. Installer Windows Server 2022 sur VMware.
 2. Renommer la machine en `SRV-AD01`.
-3. Configurer l'IP fixe et le serveur DNS local.
+3. Configurer l'IP fixe : `192.168.30.10/24` (DNS : `127.0.0.1`).
 
 ### Étape 2 : Installation AD DS et Création du Domaine
-Exécuter dans PowerShell Administrateur :
+Exécuter dans PowerShell Administrateur sur `SRV-AD01` :
 ```powershell
 Install-WindowsFeature -Name AD-Domain-Services -IncludeManagementTools
 
@@ -71,7 +74,7 @@ Install-ADDSForest `
 *(Le serveur redémarrera automatiquement).*
 
 ### Étape 3 : Création de la Structure d'OUs
-Après redémarrage, ouvrir PowerShell Administrateur :
+Après redémarrage, ouvrir PowerShell Administrateur sur `SRV-AD01` :
 ```powershell
 $DomainDN = "DC=coaxis,DC=local"
 New-ADOrganizationalUnit -Name "coaxis" -Path $DomainDN -ProtectedFromAccidentalDeletion $true
@@ -90,7 +93,42 @@ foreach ($OU in $SubOUs) {
 
 ---
 
-## 5. Axes d'Évolution et Prochaines Étapes
+## 5. Déploiement du Poste Administrateur (`PC-ADMIN01`)
+
+### 5.1. Préparation et Jonction au Domaine
+1. Installer Windows 11 Pro sur VMware et nommer la machine `PC-ADMIN01`.
+2. Configurer les paramètres réseau :
+   * **Adresse IP** : `192.168.30.20`
+   * **Masque** : `255.255.255.0`
+   * **DNS préféré** : `192.168.30.10`
+3. Joindre le domaine et placer la machine directement dans l'OU `ORDINATEURS` :
+   ```powershell
+   Add-Computer -DomainName "coaxis.local" -OUPath "OU=ORDINATEURS,OU=coaxis,DC=coaxis,DC=local" -Restart
+   ```
+
+### 5.2. Outils et Suites d'Administration Installés
+
+1. **Outils RSAT (Remote Server Administration Tools)** :
+   Installation via PowerShell sur `PC-ADMIN01` pour piloter AD, DNS et DHCP à distance :
+   ```powershell
+   Get-WindowsCapability -Online -Name RSAT.ActiveDirectory* | Add-WindowsCapability -Online
+   Get-WindowsCapability -Online -Name RSAT.Dns* | Add-WindowsCapability -Online
+   Get-WindowsCapability -Online -Name RSAT.DHCP* | Add-WindowsCapability -Online
+   ```
+2. **Prise de main à distance (Client & Serveur Windows RDP)** :
+   * Connexion au serveur via la commande RDP : `mstsc /v:192.168.30.10`
+3. **Remote PowerShell (CLI à distance)** :
+   * Activation du service WinRM : `Enable-PSRemoting -Force`
+   * Ouverture d'une session distante sur le serveur :
+     ```powershell
+     Enter-PSSession -ComputerName SRV-AD01 -Credential (Get-Credential)
+     ```
+4. **Suite logicielle Sysinternals** :
+   * Déployée dans `C:\Tools\Sysinternals\` pour le diagnostic avancé (Process Explorer, ProcMon, Autoruns, TCPView).
+
+---
+
+## 6. Axes d'Évolution et Prochaines Étapes
 
 Pour faire évoluer ce lab, voici les étapes recommandées :
 
@@ -99,17 +137,7 @@ Pour faire évoluer ce lab, voici les étapes recommandées :
 2. **Stratégies de Groupe (GPO)** :
    * Déployer une GPO de sécurité sur l'OU `DIRECTION` (verrouillage de session plus rapide, complexité renforcée).
    * Configurer le mappage de lecteurs réseau et l'installation d'imprimantes via GPO sur l'OU `UTILISATEURS`.
-3. **Services de Infrastructure** :
-   * Installer et configurer le rôle **DHCP** sur Server 2022 avec autorisation dans Active Directory.
+   * Configurer l'autorisation du Bureau à distance (RDP) via GPO sur les postes clients.
+3. **Services d'Infrastructure** :
+   * Installer et configurer le rôle **DHCP** sur Server 2022 (`SRV-AD01`) avec autorisation dans Active Directory.
    * Configurer un partage de fichiers (File Server) avec gestion des droits NTFS et droits de partage via les groupes AD.
-4. **Jonction de Machines Clients** :
-   * Ajouter une VM Windows 10/11 au domaine `coaxis.local` et la déplacer dans l'OU `OU=ORDINATEURS,OU=coaxis,DC=coaxis,DC=local`.
-```
-eof
-
-Ce README vous permettra de retrouver l'ensemble de votre architecture et de suivre la progression de vos manipulations.
-
-<ElicitationsGroup message="Souhaitez-vous poursuivre la configuration de votre lab Active Directory ?">
-  <Elicitation label="Script pour jonction client" query="Peux-tu me donner le script PowerShell pour joindre une machine cliente Windows 10/11 au domaine coaxis.local et la placer dans l'OU ORDINATEURS ?"/>
-  <Elicitation label="Configurer les GPO de base" query="Peux-tu me proposer les Stratégies de Groupe (GPO) essentielles à mettre en place pour les OUs DIRECTION et UTILISATEURS ?"/>
-</ElicitationsGroup>
