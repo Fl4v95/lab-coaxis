@@ -8,7 +8,7 @@ if (-not (Get-Module -ListAvailable -Name ImportExcel)) {
     Install-Module -Name ImportExcel -Force -Scope CurrentUser
 }
 
-$ExcelPath = "C:\Lab\utilisateurs_coaxis.xlsx"
+$ExcelPath = "C:\scripts\utilisateurs_coaxis.xlsx"
 $DomainDN = "DC=coaxis,DC=local"
 $Password = ConvertTo-SecureString "Azerty1*" -AsPlainText -Force
 
