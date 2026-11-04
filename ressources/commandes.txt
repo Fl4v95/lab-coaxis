@@ -1,3 +1,11 @@
 powershell -ExecutionPolicy Bypass -File "C:\scripts\mon_script.ps1"
 
 netsh advfirewall set allprofiles state off
+
+Enable-PSRemoting -Force
+
+Enter-PSSession -ComputerName SRV-AD01 -Credential (Get-Credential)
+
+New-ADOrganizationalUnit -Name "ADMINISTRATION" -Path "OU=coaxis,DC=coaxis,DC=local" -ProtectedFromAccidentalDeletion $true
+
+New-ADGroup -Name "GRP_Acces_PC_Admin" -GroupScope Global -GroupCategory Security -Path "OU=ADMINISTRATION,OU=coaxis,DC=coaxis,DC=local"
