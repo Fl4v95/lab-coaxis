@@ -1,6 +1,6 @@
 # Documentation Lab Active Directory - Domaine `coaxis.local`
 
-Ce document récapitule la configuration complète du lab Active Directory mis en place sur VMware. Il sert de guide pour reconstruire le lab à zéro, le maintenir ou le faire évoluer.
+Ce document récapitule la configuration complète du lab Active Directory mis en place sur VMware. Il sert de guide pour reconstruire le lab à zéro, le maintenir, l'administrer et résoudre les pannes courantes.
 
 ## 1. Informations Générales du Lab
 
@@ -28,16 +28,16 @@ La structure de l'annuaire est centralisée sous l'OU principale `coaxis` pour f
 ```
 DC=coaxis,DC=local
 └── OU=coaxis
-    ├── OU=ADMINISTRATION (Comptes Administrateurs & Groupe d'accès)
+    ├── OU=ADMINISTRATION (Comptes Administrateurs & Groupe d'accès GRP_Acces_PC_Admin)
     ├── OU=DIRECTION      (Contient les 2 utilisateurs de la direction)
     ├── OU=UTILISATEURS   (Contient les 18 utilisateurs standards)
-    └── OU=ORDINATEURS    (Destinée aux postes de travail et au PC admin)
+    └── OU=ORDINATEURS    (Destinée aux postes de travail et au PC admin PC-ADMIN01)
 
 ```
 
 ## 3. Répartition des Utilisateurs et Groupes
 
-Les comptes utilisateurs ont été initialement créés avec les propriétés suivantes :
+Les comptes utilisateurs ont été créés avec les propriétés suivantes :
 
 * **Mot de passe initial** : `Azerty1*`
 
@@ -82,19 +82,19 @@ Install-ADDSForest `
 
 *(Le serveur redémarrera automatiquement).*
 
-### Étape 3 : Création de la Structure d'OUs et Groupes
+### Étape 3 : Création de la Structure d'OUs et des Groupes
 
 Après redémarrage, ouvrir PowerShell Administrateur sur `SRV-AD01` :
 
 ```
 $DomainDN = "DC=coaxis,DC=local"
-New-ADOrganizationalUnit -Name "coaxis" -Path $DomainDN -ProtectedFromAccidentalDeletion $true
+New-ADOrganizationalUnit -Name "coaxis" -Path $DomainDN -ProtectedFromAccidentalDeletion$true
 
 $SubOUs = @("ADMINISTRATION", "DIRECTION", "UTILISATEURS", "ORDINATEURS")
 $ParentOU = "OU=coaxis,$DomainDN"
 
-foreach ($OU in $SubOUs) {
-    New-ADOrganizationalUnit -Name $OU -Path $ParentOU -ProtectedFromAccidentalDeletion $true
+foreach ($OU in$SubOUs) {
+    New-ADOrganizationalUnit -Name $OU -Path $ParentOU -ProtectedFromAccidentalDeletion$true
 }
 
 # Création du groupe de sécurité dédié à l'accès au PC Admin
@@ -120,11 +120,11 @@ New-ADGroup -Name "GRP_Acces_PC_Admin" `
 
 * **Description** : Restreint l'ouverture de session locale et RDP aux seuls membres de `COAXIS\GRP_Acces_PC_Admin` et à l'administrateur du domaine.
 
-* **Emplacement Paramètre** : `Configuration ordinateur > Paramètres Windows > Paramètres de sécurité > Stratégies locales > Attribution des droits utilisateur`
+* **Emplacement Paramètres** : `Configuration ordinateur > Paramètres Windows > Paramètres de sécurité > Stratégies locales > Attribution des droits utilisateur`
 
-  * *Autoriser l'ouverture de session locale*
+  * *Autoriser l'ouverture de session locale* : `COAXIS\GRP_Acces_PC_Admin`, `Administrateur`
 
-  * *Autoriser l'ouverture de session via les services Bureau à distance*
+  * *Autoriser l'ouverture de session via les services Bureau à distance* : `COAXIS\GRP_Acces_PC_Admin`, `Administrateur`
 
 ### 5.2. GPO Sécurité Renforcée Direction (`GPO_Securite_DIRECTION`)
 
@@ -134,7 +134,7 @@ New-ADGroup -Name "GRP_Acces_PC_Admin" `
 
 #### Paramètres Configurés :
 
-1. **Verrouillage automatique de session (Écran de veille de sécurité)** :
+1. **Verrouillage automatique de session** :
 
    * `Configuration utilisateur > Stratégies > Modèles d'administration > Panneau de configuration > Personnalisation`
 
@@ -152,7 +152,7 @@ New-ADGroup -Name "GRP_Acces_PC_Admin" `
 
      * *Disques amovibles : Refuser l'accès en écriture* : **Activé**
 
-3. **Politique de mot de passe affinée (Fine-Grained Password Policy - FGPP)** *(Optionnel via ADSI)* :
+3. **Politique de mot de passe affinée (FGPP)** :
 
    * Expiration des mots de passe fixée à 60 jours pour l'OU Direction.
 
@@ -172,10 +172,10 @@ New-ADGroup -Name "GRP_Acces_PC_Admin" `
 
 3. Joindre le domaine et placer la VM dans l'OU `ORDINATEURS` via PowerShell :
 
-   ```
-   Add-Computer -DomainName "coaxis.local" -OUPath "OU=ORDINATEURS,OU=coaxis,DC=coaxis,DC=local" -Restart
-   
-   ```
+```
+Add-Computer -DomainName "coaxis.local" -OUPath "OU=ORDINATEURS,OU=coaxis,DC=coaxis,DC=local" -Restart
+
+```
 
 ### 6.2. Déploiement des Outils d'Administration
 
@@ -183,7 +183,6 @@ New-ADGroup -Name "GRP_Acces_PC_Admin" `
    Exécuter dans PowerShell Administrateur sur `PC-ADMIN01` :
 
    ```
-   # Installation des consoles Active Directory, DNS et DHCP
    Get-WindowsCapability -Online -Name RSAT.ActiveDirectory* | Add-WindowsCapability -Online
    Get-WindowsCapability -Online -Name RSAT.Dns* | Add-WindowsCapability -Online
    Get-WindowsCapability -Online -Name RSAT.DHCP* | Add-WindowsCapability -Online
@@ -198,7 +197,7 @@ New-ADGroup -Name "GRP_Acces_PC_Admin" `
 
    * Activer WinRM si nécessaire : `Enable-PSRemoting -Force`
 
-   * Session distante vers `SRV-AD01` :
+   * Connexion à distance vers `SRV-AD01` :
 
      ```
      Enter-PSSession -ComputerName SRV-AD01 -Credential (Get-Credential)
@@ -209,16 +208,116 @@ New-ADGroup -Name "GRP_Acces_PC_Admin" `
 
    * Répertoire d'installation : `C:\Tools\Sysinternals\`
 
-   * Contient les outils d'analyse système avancés (*Process Explorer*, *Autoruns*, *ProcMon*, *TCPView*).
+   * Contient les outils d'analyse système avancés (*Process Explorer*, *Handle*, *TCPView*, *ProcMon*).
 
-## 7. Axes d'Évolution et Prochaines Étapes
+## 7. Guide de Dépannage Support N1 / N2 (Incidents Courants)
+
+### 7.1. Incidents d'Impression
+
+#### 1. Spouleur d'impression bloqué
+
+* **Symptôme** : Document bloqué sur "Suppression en cours...", impression impossible.
+
+* **Résolution** :
+
+  ```
+  Stop-Service -Name "Spooler" -Force
+  Remove-Item -Path "C:\Windows\System32\spool\PRINTERS\*" -Force
+  Start-Service -Name "Spooler"
+  
+  ```
+
+* **Piège** : Supprimer l'imprimante dans l'IHM sans vider le dossier `PRINTERS`.
+
+#### 2. Pilote d'impression corrompu
+
+* **Symptôme** : Erreur `0x0000007b` ou impression décalée.
+
+* **Résolution** : Ouvrir `printmanagement.msc` > *Serveurs d'impression* > *Pilotes* > Supprimer le package du pilote défectueux et réinstaller un pilote WHQL officiel.
+
+* **Piège** : Réinstaller un pilote par-dessus sans purger le magasin de packages.
+
+#### 3. Imprimante réseau en mode "Hors connexion"
+
+* **Symptôme** : Imprimante réseau grisée sur les postes clients.
+
+* **Résolution** :
+
+  1. Vérifier la connexion du port 9100 : `Test-NetConnection -ComputerName "192.168.30.X" -Port 9100`.
+
+  2. Remplacer le port WSD par un port **Standard TCP/IP** fixe et décocher le SNMP.
+
+### 7.2. Incidents Active Directory & Réseau
+
+#### 1. Rupture de la relation d'approbation ("Trust Relationship Failed")
+
+* **Symptôme** : *"La relation d'approbation entre ce poste de travail et le domaine a échoué"*.
+
+* **Résolution** (depuis le poste client avec compte admin local) :
+
+  ```
+  Test-ComputerSecureChannel -Repair -Credential (Get-Credential "COAXIS\Administrateur")
+  
+  ```
+
+* **Piège** : Sortir et rejoindrebâtiment la machine via l'interface graphique (perte des profils utilisateurs).
+
+#### 2. Compte utilisateur verrouillé / Mot de passe expiré
+
+* **Résolution** (depuis `PC-ADMIN01` via RSAT) :
+
+  ```
+  Get-ADUser -Identity "j.dupont" -Properties LockedOut
+  Unlock-ADAccount -Identity "j.dupont"
+  Set-ADAccountPassword -Identity "j.dupont" -NewPassword (ConvertTo-SecureString "NouveauMdp123*" -AsPlainText -Force)
+  Set-ADUser -Identity "j.dupont" -ChangePasswordAtLogon $true
+  
+  ```
+
+#### 3. Accès RDP bloqué
+
+* **Diagnostic & Résolution** (via Remote PowerShell) :
+
+  ```
+  Test-NetConnection -ComputerName "192.168.30.10" -Port 3389
+  Enter-PSSession -ComputerName "SRV-AD01" -Credential (Get-Credential)
+  Start-Service -Name "TermService"
+  Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+  Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+  
+  ```
+
+### 7.3. Incidents Système (Sysinternals)
+
+#### 1. Fuite mémoire / Surcharge CPU par un processus hôte (`svchost.exe`)
+
+* **Résolution** : Lancer `procexp.exe` (Process Explorer) en administrateur > Identifier le `svchost.exe` concerné > Inspecter l'onglet **Threads** pour isoler la DLL fautive.
+
+#### 2. Fichier verrouillé ("Fichier utilisé par un autre programme")
+
+* **Résolution** :
+
+  ```
+  C:\Tools\Sysinternals\handle.exe "nom_du_fichier.xlsx"
+  
+  ```
+
+  Ou via `Process Explorer` : `Ctrl + F` > Rechercher le fichier > Clic droit sur le handle > **Close Handle**.
+
+## 8. Axes d'Évolution et Prochaines Étapes
 
 1. **GPO Utilisateurs Standards** :
 
-   * Configurer le mappage automatique des lecteurs réseau (ex. `H:\` pour dossier personnel, `S:\` pour partage d'entreprise) et l'installation d'imprimantes via GPO sur l'OU `UTILISATEURS`.
+   * Configurer le mappage automatique des lecteurs réseau (`H:\` personnel, `S:\` partage d'entreprise) et le déploiement d'imprimantes via GPO.
 
 2. **Services d'Infrastructure** :
 
-   * Installer et configurer le rôle **DHCP** sur `SRV-AD01` (étendue `192.168.30.100` à `192.168.30.200`).
+   * Configurer le rôle **DHCP** sur `SRV-AD01` (étendue `192.168.30.100` à `192.168.30.200`) et l'autoriser dans l'AD.
 
-   * Configurer un serveur de fichiers (File Server) avec partages réseau et droits NTFS par groupe AD.
+   * Déployer un serveur de fichiers (File Server) avec gestion fine des droits NTFS.
+
+```
+
+Le fichier `README.md` complet et final a été généré dans le panneau de droite. Tout est désormais centralisé et documenté !
+
+```

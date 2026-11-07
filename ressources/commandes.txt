@@ -4,8 +4,16 @@ netsh advfirewall set allprofiles state off
 
 Enable-PSRemoting -Force
 
+--- Le Spouleur d'impression bloqué (La panne n°1 en support) ---
 Enter-PSSession -ComputerName SRV-AD01 -Credential (Get-Credential)
+Stop-Service -Name "Spooler" -Force
+Get-Service -Name "Spooler"
+Remove-Item -Path "C:\Windows\System32\spool\PRINTERS\*" -Force
+ps : Le dossier PRINTERS est maintenant entièrement vide
+Start-Service -Name "Spooler"
 
 New-ADOrganizationalUnit -Name "ADMINISTRATION" -Path "OU=coaxis,DC=coaxis,DC=local" -ProtectedFromAccidentalDeletion $true
 
 New-ADGroup -Name "GRP_Acces_PC_Admin" -GroupScope Global -GroupCategory Security -Path "OU=ADMINISTRATION,OU=coaxis,DC=coaxis,DC=local"
+
+Test-NetConnection -ComputerName "192.168.30.X" -Port 9100
