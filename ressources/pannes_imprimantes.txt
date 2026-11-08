@@ -1,0 +1,20 @@
+Les problèmes d'imprimantes en entreprise : Liste des pannes courantes
+
+1. Bourrage de papier : Feuilles bloquées dans les rouleaux ou les guides internes.
+2. Impression de pages blanches : Cartouches vides, buses obstruées ou opercule de protection non retiré.
+3. Lignes ou bandes sur les pages : Tambour rayé, tête d'impression sale ou toner endommagé.
+4. Impression floue ou pâlie : Niveau d'encre bas ou mode "éco" activé par erreur.
+5. Erreur "Hors ligne" : Perte de connexion entre l'ordinateur et l'imprimante.
+6. Conflit d'adresse IP : Deux appareils sur le réseau de l'entreprise utilisent la même adresse.
+7. Pilote obsolète ou corrompu : Incompatibilité logicielle après une mise à jour système.
+8. File d'attente bloquée : Travaux d'impression saturés qui bloquent les documents suivants.
+9. Spouleur d'impression planté : Service Windows/OS planté nécessitant un redémarrage.
+10. Refus d'imprimer une couleur spécifique : Une seule cartouche est vide, bloquant tout le système.
+11. Mauvaise alimentation du papier : Prise de plusieurs feuilles à la fois ou bac non détecté.
+12. Erreur de format de papier : Inadéquation entre le format demandé (ex: Letter) et le papier chargé (A4).
+13. Impression de caractères étranges / cryptés : Problème de pilote ou de communication de données.
+14. Message "Toner non reconnu" : Puce de cartouche compatible défectueuse ou mal insérée.
+15. Panne du scanner / chargeur de documents : Vitre sale ou capteur de présence de document défaillant.
+16. Temps de latence excessif : Fichier trop lourd (PDF haute résolution) qui sature la mémoire (RAM) de l'imprimante.
+17. Bac de récupération de toner plein : Réservoir de surplus saturé qui bloque l'appareil.
+18. Code erreur constructeur bloquant : Panne matérielle interne nécessitant l'intervention d'un technicien.
