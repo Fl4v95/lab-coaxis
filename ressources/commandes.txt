@@ -16,4 +16,6 @@ New-ADOrganizationalUnit -Name "ADMINISTRATION" -Path "OU=coaxis,DC=coaxis,DC=lo
 
 New-ADGroup -Name "GRP_Acces_PC_Admin" -GroupScope Global -GroupCategory Security -Path "OU=ADMINISTRATION,OU=coaxis,DC=coaxis,DC=local"
 
-Test-NetConnection -ComputerName "192.168.30.X" -Port 9100
+Test-NetConnection -ComputerName "192.168.30.30" -Port 631
+
+New-Item -Path ".\Deploy-CUPS-Printer.ps1" -ItemType File
