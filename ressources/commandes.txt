@@ -19,3 +19,5 @@ New-ADGroup -Name "GRP_Acces_PC_Admin" -GroupScope Global -GroupCategory Securit
 Test-NetConnection -ComputerName "192.168.30.30" -Port 631
 
 New-Item -Path ".\Deploy-CUPS-Printer.ps1" -ItemType File
+
+Get-ADUser -SearchBase "OU=DIRECTION,OU=coaxis,DC=coaxis,DC=local" -Filter * -Properties EmailAddress | Select-Object Name, SamAccountName, EmailAddress

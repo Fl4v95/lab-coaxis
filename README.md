@@ -16,8 +16,8 @@ Ce document récapitule la configuration complète du lab Active Directory et de
 
 | Nom de la VM | Rôle / Usage | OS | Adresse IP | Masque / GW | DNS Principal |
 | :---- | :---- | :---- | :---- | :---- | :---- |
-| **`SRV-AD01`** | Contrôleur de Domaine (DC) | Windows Server 2022 | `192.168.30.10` | `/24` | `127.0.0.1` |
-| **`PC-ADMIN01`** | Administration distante | Windows 11 Pro | `192.168.30.20` | `/24` | `192.168.30.10` |
+| **`SRV-AD01`** | Contrôleur de Domaine (DC) & Serveur Mail (hMailServer) | Windows Server 2022 | `192.168.30.10` | `/24` | `127.0.0.1` |
+| **`PC-ADMIN01`** | Administration distante & Client Mail (Thunderbird) | Windows 11 Pro | `192.168.30.20` | `/24` | `192.168.30.10` |
 | **`SRV-PRINT01`** | Serveur d'impression Virtuel | Debian 12 (Bookworm) | `192.168.30.30` | `/24` | `192.168.30.10` |
 
 ---
@@ -67,7 +67,7 @@ Les comptes utilisateurs ont été créés avec les propriétés suivantes :
 
 Exécuter dans PowerShell Administrateur sur `SRV-AD01` :
 
-```
+```powershell
 Install-WindowsFeature -Name AD-Domain-Services -IncludeManagementTools
 
 $SafePassword = ConvertTo-SecureString "Azerty1*" -AsPlainText -Force
@@ -85,7 +85,7 @@ Install-ADDSForest `
 
 Après redémarrage, ouvrir PowerShell Administrateur sur `SRV-AD01` :
 
-```
+```powershell
 $DomainDN = "DC=coaxis,DC=local"
 New-ADOrganizationalUnit -Name "coaxis" -Path $DomainDN -ProtectedFromAccidentalDeletion $true
 
@@ -106,8 +106,8 @@ New-ADGroup -Name "GRP_Acces_PC_Admin" `
 
 ### Étape 4 : Importation Automatique des Utilisateurs
 
-1. Placer `utilisateurs_coaxis.xlsx` dans `C:\Lab\`.  
-2. Exécuter le script d'importation PowerShell avec le module `ImportExcel`.
+1. Placer `utilisateurs_coaxis.xlsx` dans `C:\scripts\` (ou `C:\Lab\`).  
+2. Exécuter le script d'importation PowerShell avec le module `ImportExcel` (renseigne automatiquement l'attribut `EmailAddress` de chaque utilisateur).
 
 ---
 
@@ -153,7 +153,7 @@ New-ADGroup -Name "GRP_Acces_PC_Admin" `
    * **DNS préféré** : `192.168.30.10`  
 3. Joindre le domaine et placer la VM dans l'OU `ORDINATEURS` via PowerShell :
 
-```
+```powershell
 Add-Computer -DomainName "coaxis.local" -OUPath "OU=ORDINATEURS,OU=coaxis,DC=coaxis,DC=local" -Restart
 ```
 
@@ -161,7 +161,7 @@ Add-Computer -DomainName "coaxis.local" -OUPath "OU=ORDINATEURS,OU=coaxis,DC=coa
 
 1. **Outils RSAT (Remote Server Administration Tools)** : Exécuter dans PowerShell Administrateur sur `PC-ADMIN01` :
 
-```
+```powershell
 Get-WindowsCapability -Online -Name RSAT.ActiveDirectory* | Add-WindowsCapability -Online
 Get-WindowsCapability -Online -Name RSAT.Dns* | Add-WindowsCapability -Online
 Get-WindowsCapability -Online -Name RSAT.DHCP* | Add-WindowsCapability -Online
@@ -173,7 +173,7 @@ Get-WindowsCapability -Online -Name RSAT.DHCP* | Add-WindowsCapability -Online
    * Activer WinRM si nécessaire : `Enable-PSRemoting -Force`  
    * Connexion à distance vers `SRV-AD01` :
 
-```
+```powershell
 Enter-PSSession -ComputerName SRV-AD01 -Credential (Get-Credential)
 ```
 
@@ -221,7 +221,7 @@ apt purge -y nslcd nslcd-utils libpam-ldapd libnss-ldapd
 apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli
 ```
 
-4. **Jonction au domaine (contournement PackageKit Debian 12\)** :
+4. **Jonction au domaine (contournement PackageKit Debian 12)** :
 
 ```sh
 realm join --install=/ -U Administrateur coaxis.local
@@ -246,16 +246,84 @@ systemctl restart sssd
 
 ---
 
-## 8\. Guide de Dépannage Support N1 / N2 (Incidents Courants)
+## 8\. Déploiement du Service de Messagerie (`hMailServer` sur `SRV-AD01`)
 
-### 8.1. Incidents d'Impression
+### 8.1. Installation et Configuration de Base
+
+* **Architecture** : Moteur de messagerie (SMTP/IMAP/POP3) installé sur `SRV-AD01` (`192.168.30.10`), utilisant la base de données intégrée (*Microsoft SQL Server Compact*) et l'authentification déléguée à l'Active Directory (`COAXIS`). *(Note : Installation cohabitant avec le DC uniquement pour les besoins du lab).*
+* **Ports utilisés (TCP)** :
+  * **SMTP (Envoi)** : `25`
+  * **POP3 (Récupération)** : `110`
+  * **IMAP (Synchronisation)** : `143`
+* **Domaine configuré** : Dans `hMailServer Administrator` > **Domains** > **Add** > `coaxis.local`.
+
+### 8.2. Liaison Active Directory (Authentification Native)
+
+Chaque boîte aux lettres est liée directement au compte Windows correspondant dans l'annuaire (unicité des identifiants / SSO) :
+
+1. **Création manuelle (Test Direction)** :
+   * Onglet **General** : Renseigner l'adresse e-mail exacte (ex. `jdupont@coaxis.local`), laisser le champ **Password** vide.
+   * Onglet **Active Directory** : Cocher **Active Directory account**, indiquer le domaine NetBIOS `COAXIS` et le `SamAccountName` exact de l'utilisateur (ex. `jdupont`).
+2. **Importation automatisée (Script PowerShell COM)** :
+   * Permet de créer en masse les boîtes aux lettres pour l'ensemble des utilisateurs d'une OU (`DIRECTION` ou `UTILISATEURS`) en activant automatiquement la délégation AD :
+
+```powershell
+# Connexion à l'API COM de hMailServer
+$hMail = New-Object -ComObject hMailServer.Application
+$hMail.Authenticate("Administrator", "MotDePasseAdminHMail") | Out-Null
+$Domain = $hMail.Domains.ItemByName("coaxis.local")
+
+# Récupération des utilisateurs AD avec adresse mail renseignée
+$ADUsers = Get-ADUser -SearchBase "OU=UTILISATEURS,OU=coaxis,DC=coaxis,DC=local" -Filter * -Properties EmailAddress
+
+foreach ($User in $ADUsers) {
+    if ($User.EmailAddress) {
+        try {
+            $Account = $Domain.Accounts.Add()
+            $Account.Address = $User.EmailAddress
+            $Account.Active = $true
+            $Account.MaxSize = 1024 # 1 Go
+            $Account.IsAD = $true
+            $Account.ADDomain = "COAXIS"
+            $Account.ADUsername = $User.SamAccountName
+            $Account.Save()
+            Write-Host "Boîte créée et liée à l'AD : $($User.EmailAddress)" -ForegroundColor Green
+        } catch {
+            Write-Host "Compte déjà existant ou erreur pour : $($User.EmailAddress)" -ForegroundColor Yellow
+        }
+    }
+}
+```
+
+### 8.3. Configuration du Client Mail (`Mozilla Thunderbird`)
+
+Installé sur `PC-ADMIN01` (`192.168.30.20`) et utilisable depuis n'importe quelle VM Windows ou Linux du sous-réseau `192.168.30.0/24` :
+
+* **Serveur entrant (IMAP)** :
+  * **Nom d'hôte** : `srv-ad01.coaxis.local` (ou `192.168.30.10`)
+  * **Port** : `143`
+  * **Sécurité de la connexion** : `Aucune` *(Lab sans certificat SSL/TLS)*
+  * **Méthode d'authentification** : `Mot de passe, transmission non sécurisée`
+  * **Nom d'utilisateur** : Adresse e-mail complète (`prenom.nom@coaxis.local`)
+* **Serveur sortant (SMTP)** :
+  * **Nom d'hôte** : `srv-ad01.coaxis.local` (ou `192.168.30.10`)
+  * **Port** : `25`
+  * **Sécurité de la connexion** : `Aucune`
+  * **Méthode d'authentification** : `Mot de passe, transmission non sécurisée`
+  * **Nom d'utilisateur** : Adresse e-mail complète (`prenom.nom@coaxis.local`)
+
+---
+
+## 9\. Guide de Dépannage Support N1 / N2 (Incidents Courants)
+
+### 9.1. Incidents d'Impression
 
 #### 1\. Spouleur d'impression bloqué (Windows)
 
 * **Symptôme** : Document bloqué sur "Suppression en cours...", impression impossible.  
 * **Résolution** :
 
-```
+```powershell
 Stop-Service -Name "Spooler" -Force
 Remove-Item -Path "C:\Windows\System32\spool\PRINTERS\*" -Force
 Start-Service -Name "Spooler"
@@ -276,14 +344,14 @@ Start-Service -Name "Spooler"
   1. Vérifier la connexion du port 9100 : `Test-NetConnection -ComputerName "192.168.30.X" -Port 9100`.  
   2. Remplacer le port WSD par un port **Standard TCP/IP** fixe et décocher le SNMP.
 
-### 8.2. Incidents Active Directory & Réseau
+### 9.2. Incidents Active Directory & Réseau
 
 #### 1\. Rupture de la relation d'approbation ("Trust Relationship Failed")
 
 * **Symptôme** : *"La relation d'approbation entre ce poste de travail et le domaine a échoué"*.  
 * **Résolution** (depuis le poste client avec compte admin local) :
 
-```
+```powershell
 Test-ComputerSecureChannel -Repair -Credential (Get-Credential "COAXIS\Administrateur")
 ```
 
@@ -293,7 +361,7 @@ Test-ComputerSecureChannel -Repair -Credential (Get-Credential "COAXIS\Administr
 
 * **Résolution** (depuis `PC-ADMIN01` via RSAT) :
 
-```
+```powershell
 Get-ADUser -Identity "j.dupont" -Properties LockedOut
 Unlock-ADAccount -Identity "j.dupont"
 Set-ADAccountPassword -Identity "j.dupont" -NewPassword (ConvertTo-SecureString "NouveauMdp123*" -AsPlainText -Force)
@@ -304,7 +372,7 @@ Set-ADUser -Identity "j.dupont" -ChangePasswordAtLogon $true
 
 * **Diagnostic & Résolution** (via Remote PowerShell) :
 
-```
+```powershell
 Test-NetConnection -ComputerName "192.168.30.10" -Port 3389
 Enter-PSSession -ComputerName "SRV-AD01" -Credential (Get-Credential)
 Start-Service -Name "TermService"
@@ -320,7 +388,23 @@ Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
   2. Ouvrir le gestionnaire DNS (`dnsmgmt.msc`) sur `SRV-AD01` et supprimer manuellement les enregistrements A obsolètes pointant vers l'adresse IP `192.168.23.139`.  
   3. Désactiver l'interface parasite sur le client Debian (`ip link set ens37 down`) et redémarrer SSSD (`systemctl restart sssd`).
 
-### 8.3. Incidents Système (Sysinternals)
+### 9.3. Incidents Messagerie (`hMailServer` / Client)
+
+#### 1\. Échec d'authentification IMAP ou SMTP
+
+* **Symptôme** : Thunderbird redemande le mot de passe en boucle alors que le compte AD est actif.  
+* **Résolution** :  
+  1. Vérifier dans `hMailServer Administrator` > **Accounts** > onglet **Active Directory** que le domaine NetBIOS est bien `COAXIS` (sans `.local`) et que le `SamAccountName` correspond exactement à l'AD (sans espace parasite).  
+  2. Vérifier que le client utilise bien l'**adresse e-mail complète** (`prenom.nom@coaxis.local`) comme identifiant de connexion.
+
+#### 2\. Impossibilité de joindre le serveur mail depuis une VM cliente
+
+* **Symptôme** : Délai d'attente dépassé lors de la configuration du client mail.  
+* **Résolution** :  
+  1. Tester la connectivité des ports depuis le client : `Test-NetConnection -ComputerName 192.168.30.10 -Port 143` et `-Port 25`.  
+  2. Si le pare-feu Windows est actif sur `SRV-AD01`, vérifier l'autorisation entrante TCP sur les ports **25**, **110** et **143**.
+
+### 9.4. Incidents Système (Sysinternals)
 
 #### 1\. Fuite mémoire / Surcharge CPU par un processus hôte (`svchost.exe`)
 
@@ -330,7 +414,7 @@ Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
 
 * **Résolution** :
 
-```
+```powershell
 C:\Tools\Sysinternals\handle.exe "nom_du_fichier.xlsx"
 ```
 
@@ -338,10 +422,13 @@ C:\Tools\Sysinternals\handle.exe "nom_du_fichier.xlsx"
 
 ---
 
-## 9\. Axes d'Évolution et Prochaines Étapes
+## 10\. Axes d'Évolution et Prochaines Étapes
 
-1. **Publication d'Imprimantes sous Active Directory** :  
+1. **Messagerie & Webmail** :  
+   * Exécuter le script d'importation massif sur l'OU `UTILISATEURS` (18 comptes restants).  
+   * Déployer une interface **Webmail (Roundcube)** sur un serveur web (IIS ou Linux Debian/Ubuntu) pour permettre l'accès aux boîtes mails via navigateur web sans client lourd.
+2. **Publication d'Imprimantes sous Active Directory** :  
    * Déployer l'imprimante réseau CUPS Debian (`Virtual_PDF_Printer`) automatiquement sur l'OU `UTILISATEURS` via GPO d'imprimantes (GPO Preferences).  
-2. **Services d'Infrastructure** :  
+3. **Services d'Infrastructure** :  
    * Configurer le rôle **DHCP** sur `SRV-AD01` (étendue `192.168.30.100` à `192.168.30.200`) et l'autoriser dans Active Directory.  
    * Déployer un serveur de fichiers (File Server) avec gestion fine des droits NTFS et partages Samba.
