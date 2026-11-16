@@ -19,6 +19,7 @@ Ce document récapitule la configuration complète du lab Active Directory et de
 | **`SRV-AD01`** | Contrôleur de Domaine (DC) & Serveur Mail (hMailServer) | Windows Server 2022 | `192.168.30.10` | `/24` | `127.0.0.1` |
 | **`PC-ADMIN01`** | Administration distante & Client Mail (Thunderbird) | Windows 11 Pro | `192.168.30.20` | `/24` | `192.168.30.10` |
 | **`SRV-PRINT01`** | Serveur d'impression Virtuel | Debian 12 (Bookworm) | `192.168.30.30` | `/24` | `192.168.30.10` |
+| **`TEMPLATE-WIN11`** | Modèle Master Sysprep (Clones Liés - **Toujours éteinte**) | Windows 11 Pro | DHCP / Hors domaine | — | — |
 
 ---
 
@@ -183,9 +184,62 @@ Enter-PSSession -ComputerName SRV-AD01 -Credential (Get-Credential)
 
 ---
 
-## 7\. Déploiement du Serveur d'Impression Linux CUPS (`SRV-PRINT01`)
+## 7\. Déploiement d'un Master Windows 11 et Clones Liés (`TEMPLATE-WIN11`)
 
-### 7.1. Installation et Configuration de la VM Debian 12
+Pour déployer rapidement des postes clients Windows 11 légers sans dupliquer l'espace disque et sans conflit d'identifiant de sécurité (SID), une VM Master généralisée (`TEMPLATE-WIN11`) est utilisée pour générer des **clones liés (Linked Clones)** sous VMware Workstation.
+
+> **Règle d'or :** Une fois le Sysprep exécuté et le snapshot pris, **ne démarrez plus jamais `TEMPLATE-WIN11`**. Elle sert uniquement de disque de base en lecture pour les clones liés.
+
+### 7.1. Préparation et Généralisation Sysprep
+
+1. Installer Windows 11 Pro sur la VM `TEMPLATE-WIN11`, installer les **VMware Tools** et effectuer les mises à jour de base. Laisser impérativement la machine hors domaine (`WORKGROUP`).
+2. Exécuter **Sysprep** depuis PowerShell Administrateur (avec le préfixe `.\` obligatoire) pour supprimer le SID et préparer l'écran de premier démarrage (OOBE) :
+
+```powershell
+cd C:\Windows\System32\Sysprep
+.\sysprep.exe /generalize /oobe /shutdown
+```
+
+*(La VM s'éteint automatiquement à la fin du processus).*
+
+### 7.2. Déblocage du Clonage Lié (Retrait TPM & Chiffrement VMware)
+
+VMware Workstation chiffre automatiquement les VMs Windows 11 pour sécuriser leur puce TPM virtuelle, ce qui bloque la création de clones liés. Pour débloquer le clonage lié sur `TEMPLATE-WIN11` (strictement éteinte) :
+
+1. **Supprimer tout snapshot existant** : Ouvrir **VM** > **Snapshot** > **Snapshot Manager**, supprimer tout instantané présent (VMware interdit de déchiffrer une VM ayant des snapshots) et fermer la fenêtre.
+2. **Retirer la puce TPM virtuelle** :
+   * Clic droit sur `TEMPLATE-WIN11` > **Settings** > onglet **Hardware**.
+   * Sélectionner **Trusted Platform Module** et cliquer sur **Remove**.
+3. **Désactiver le chiffrement VMware** :
+   * Toujours dans **Settings**, aller dans l'onglet **Options** > **Access Control**.
+   * Cliquer sur **Remove Encryption**, saisir le mot de passe de chiffrement si demandé, et valider par **OK** (le statut passe à *Not Encrypted*).
+4. **Créer le Snapshot de référence** :
+   * Clic droit sur `TEMPLATE-WIN11` > **Snapshot** > **Take Snapshot** et le nommer `Master-Sysprep-OK`.
+
+### 7.3. Création et Intégration d'un Clone Lié au Domaine
+
+1. **Clonage sous VMware** :
+   * Clic droit sur `TEMPLATE-WIN11` > **Manage** > **Clone**.
+   * Sélectionner le snapshot `Master-Sysprep-OK`, cocher **Create a linked clone**, et nommer le poste (ex. `PC-USER01`).
+2. **Démarrage et Jonction au Domaine** :
+   * Démarrer uniquement le clone (`PC-USER01`) et finaliser l'assistant initial Windows (OOBE).
+   * Configurer le réseau et joindre le domaine `coaxis.local` dans l'OU `ORDINATEURS` via PowerShell Administrateur :
+
+```powershell
+# Configuration IP fixe (adapter l'adresse IP et le nom d'interface si nécessaire)
+New-NetIPAddress -InterfaceAlias "Ethernet0" -IPAddress "192.168.30.51" -PrefixLength 24 -DefaultGateway "192.168.30.2"
+Set-DnsClientServerAddress -InterfaceAlias "Ethernet0" -ServerAddresses "192.168.30.10"
+
+# Renommage et jonction directe dans l'OU ORDINATEURS
+Rename-Computer -NewName "PC-USER01"
+Add-Computer -DomainName "coaxis.local" -OUPath "OU=ORDINATEURS,OU=coaxis,DC=coaxis,DC=local" -Restart
+```
+
+---
+
+## 8\. Déploiement du Serveur d'Impression Linux CUPS (`SRV-PRINT01`)
+
+### 8.1. Installation et Configuration de la VM Debian 12
 
 1. Installer Debian 12 (Bookworm) sur VMware et fixer le nom d'hôte à `SRV-PRINT01`.  
 2. Configuration réseau statique (`/etc/network/interfaces`) :  
@@ -206,7 +260,7 @@ cupsctl --remote-admin --remote-any --share-printers
 systemctl restart cups
 ```
 
-### 7.2. Intégration Active Directory (`realmd` / `sssd`)
+### 8.2. Intégration Active Directory (`realmd` / `sssd`)
 
 1. **Nettoyage des interfaces réseau** : Isolation de la machine sur la carte `ens33` (IP fixe `192.168.30.30`) et suppression ou désactivation de toute carte NAT secondaire (ex. `ens37`) pour éliminer les conflits de routage et de DNS.  
 2. **Purge des paquets LDAP parasites** :
@@ -234,7 +288,7 @@ pam-auth-update --enable mkhomedir
 systemctl restart sssd
 ```
 
-### 7.3. Création de l'Imprimante Virtuelle et Connexion IPP Client
+### 8.3. Création de l'Imprimante Virtuelle et Connexion IPP Client
 
 1. **Interface Web CUPS** : Accès depuis `PC-ADMIN01` via `https://192.168.30.30:631/admin`.  
 2. **Création du spooler PDF** :  
@@ -246,9 +300,9 @@ systemctl restart sssd
 
 ---
 
-## 8\. Déploiement du Service de Messagerie (`hMailServer` sur `SRV-AD01`)
+## 9\. Déploiement du Service de Messagerie (`hMailServer` sur `SRV-AD01`)
 
-### 8.1. Installation et Configuration de Base
+### 9.1. Installation et Configuration de Base
 
 * **Architecture** : Moteur de messagerie (SMTP/IMAP/POP3) installé sur `SRV-AD01` (`192.168.30.10`), utilisant la base de données intégrée (*Microsoft SQL Server Compact*) et l'authentification déléguée à l'Active Directory (`COAXIS`). *(Note : Installation cohabitant avec le DC uniquement pour les besoins du lab).*
 * **Ports utilisés (TCP)** :
@@ -257,7 +311,7 @@ systemctl restart sssd
   * **IMAP (Synchronisation)** : `143`
 * **Domaine configuré** : Dans `hMailServer Administrator` > **Domains** > **Add** > `coaxis.local`.
 
-### 8.2. Liaison Active Directory (Authentification Native)
+### 9.2. Liaison Active Directory (Authentification Native)
 
 Chaque boîte aux lettres est liée directement au compte Windows correspondant dans l'annuaire (unicité des identifiants / SSO) :
 
@@ -295,7 +349,7 @@ foreach ($User in $ADUsers) {
 }
 ```
 
-### 8.3. Configuration du Client Mail (`Mozilla Thunderbird`)
+### 9.3. Configuration du Client Mail (`Mozilla Thunderbird`)
 
 Installé sur `PC-ADMIN01` (`192.168.30.20`) et utilisable depuis n'importe quelle VM Windows ou Linux du sous-réseau `192.168.30.0/24` :
 
@@ -314,9 +368,9 @@ Installé sur `PC-ADMIN01` (`192.168.30.20`) et utilisable depuis n'importe quel
 
 ---
 
-## 9\. Guide de Dépannage Support N1 / N2 (Incidents Courants)
+## 10\. Guide de Dépannage Support N1 / N2 (Incidents Courants)
 
-### 9.1. Incidents d'Impression
+### 10.1. Incidents d'Impression
 
 #### 1\. Spouleur d'impression bloqué (Windows)
 
@@ -344,7 +398,7 @@ Start-Service -Name "Spooler"
   1. Vérifier la connexion du port 9100 : `Test-NetConnection -ComputerName "192.168.30.X" -Port 9100`.  
   2. Remplacer le port WSD par un port **Standard TCP/IP** fixe et décocher le SNMP.
 
-### 9.2. Incidents Active Directory & Réseau
+### 10.2. Incidents Active Directory, Clonage & Réseau
 
 #### 1\. Rupture de la relation d'approbation ("Trust Relationship Failed")
 
@@ -357,7 +411,16 @@ Test-ComputerSecureChannel -Repair -Credential (Get-Credential "COAXIS\Administr
 
 * **Piège** : Sortir et rejoindre la machine via l'interface graphique (perte des profils utilisateurs).
 
-#### 2\. Compte utilisateur verrouillé / Mot de passe expiré
+#### 2\. Erreur de clonage lié VMware ("Impossible de créer un clone lié d'une machine chiffrée")
+
+* **Symptôme** : VMware refuse la création d'un *Linked Clone* à partir de `TEMPLATE-WIN11` en raison du chiffrement lié à la puce TPM.
+* **Résolution** :
+  1. Supprimer les snapshots existants de `TEMPLATE-WIN11` (VM éteinte) via **VM** > **Snapshot** > **Snapshot Manager**.
+  2. Dans **Settings** > **Hardware**, supprimer le périphérique **Trusted Platform Module** (**Remove**).
+  3. Dans **Settings** > **Options** > **Access Control**, cliquer sur **Remove Encryption** et valider par **OK**.
+  4. Reprendre un snapshot propre (`Master-Sysprep-OK`) avant de relancer le clonage lié.
+
+#### 3\. Compte utilisateur verrouillé / Mot de passe expiré
 
 * **Résolution** (depuis `PC-ADMIN01` via RSAT) :
 
@@ -368,7 +431,7 @@ Set-ADAccountPassword -Identity "j.dupont" -NewPassword (ConvertTo-SecureString 
 Set-ADUser -Identity "j.dupont" -ChangePasswordAtLogon $true
 ```
 
-#### 3\. Accès RDP bloqué
+#### 4\. Accès RDP bloqué
 
 * **Diagnostic & Résolution** (via Remote PowerShell) :
 
@@ -380,7 +443,7 @@ Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' 
 Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
 ```
 
-#### 4\. Conflit de double IP / DNS stale (Double carte réseau DC / Client)
+#### 5\. Conflit de double IP / DNS stale (Double carte réseau DC / Client)
 
 * **Symptôme** : `nslookup coaxis.local` renvoie une ancienne adresse IP de type NAT (`192.168.23.x`) provoquant des erreurs de résolution (`NXDOMAIN` ou connexions vers la mauvaise interface).  
 * **Résolution** :  
@@ -388,7 +451,7 @@ Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
   2. Ouvrir le gestionnaire DNS (`dnsmgmt.msc`) sur `SRV-AD01` et supprimer manuellement les enregistrements A obsolètes pointant vers l'adresse IP `192.168.23.139`.  
   3. Désactiver l'interface parasite sur le client Debian (`ip link set ens37 down`) et redémarrer SSSD (`systemctl restart sssd`).
 
-### 9.3. Incidents Messagerie (`hMailServer` / Client)
+### 10.3. Incidents Messagerie (`hMailServer` / Client)
 
 #### 1\. Échec d'authentification IMAP ou SMTP
 
@@ -404,7 +467,7 @@ Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
   1. Tester la connectivité des ports depuis le client : `Test-NetConnection -ComputerName 192.168.30.10 -Port 143` et `-Port 25`.  
   2. Si le pare-feu Windows est actif sur `SRV-AD01`, vérifier l'autorisation entrante TCP sur les ports **25**, **110** et **143**.
 
-### 9.4. Incidents Système (Sysinternals)
+### 10.4. Incidents Système (Sysinternals)
 
 #### 1\. Fuite mémoire / Surcharge CPU par un processus hôte (`svchost.exe`)
 
@@ -422,7 +485,7 @@ C:\Tools\Sysinternals\handle.exe "nom_du_fichier.xlsx"
 
 ---
 
-## 10\. Axes d'Évolution et Prochaines Étapes
+## 11\. Axes d'Évolution et Prochaines Étapes
 
 1. **Messagerie & Webmail** :  
    * Exécuter le script d'importation massif sur l'OU `UTILISATEURS` (18 comptes restants).  
