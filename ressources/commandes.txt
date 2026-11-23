@@ -21,3 +21,12 @@ Test-NetConnection -ComputerName "192.168.30.30" -Port 631
 New-Item -Path ".\Deploy-CUPS-Printer.ps1" -ItemType File
 
 Get-ADUser -SearchBase "OU=DIRECTION,OU=coaxis,DC=coaxis,DC=local" -Filter * -Properties EmailAddress | Select-Object Name, SamAccountName, EmailAddress
+
+
+Get-NetAdapter
+New-NetIPAddress -InterfaceAlias "Ethernet0" -IPAddress "192.168.30.41" -PrefixLength 24 -DefaultGateway "192.168.30.2"
+Set-DnsClientServerAddress -InterfaceAlias "Ethernet0" -ServerAddresses "192.168.30.10"
+Resolve-DnsName coaxis.local
+Add-Computer -DomainName "coaxis.local" -NewName "PC-USER01" -OUPath "OU=ORDINATEURS,OU=coaxis,DC=coaxis,DC=local" -Credential (Get-Credential "COAXIS\Administrateur") -Restart
+
+ip route replace default via <IP_PASSERELLE_NAT> dev <CARTE_NAT>
