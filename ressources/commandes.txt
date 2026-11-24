@@ -30,3 +30,4 @@ Resolve-DnsName coaxis.local
 Add-Computer -DomainName "coaxis.local" -NewName "PC-USER01" -OUPath "OU=ORDINATEURS,OU=coaxis,DC=coaxis,DC=local" -Credential (Get-Credential "COAXIS\Administrateur") -Restart
 
 ip route replace default via <IP_PASSERELLE_NAT> dev <CARTE_NAT>
+
